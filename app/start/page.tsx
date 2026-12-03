@@ -3,13 +3,7 @@ import Link from "next/link";
 
 import lessonsData from "@/data/lessons.json";
 import { authHref } from "@/lib/auth-redirect";
-import {
-  LEVELS,
-  TOTAL_LESSONS,
-  TOTAL_QUESTIONS,
-  TOTAL_TESTS,
-  TOTAL_VISUALS,
-} from "@/lib/course-levels";
+import { LEVELS } from "@/lib/course-levels";
 import {
   LESSON_FORMS,
   pluralize,
@@ -60,7 +54,6 @@ const SAMPLE_CERTIFICATE_IMAGE = {
 /** Урок бесплатного уровня в том виде, в каком он лежит в data/lessons.json. */
 type BasicLesson = {
   lesson_title: string;
-  duration: string;
   blocks: { title: string; visual_file?: string | null }[];
 };
 
@@ -121,7 +114,6 @@ type Lesson = {
   icon: string;
   title: string;
   text: string;
-  duration: string;
   visuals: number;
   hasPractice: boolean;
 };
@@ -129,9 +121,14 @@ type Lesson = {
 /**
  * Подписи к урокам: иконка и одно предложение о содержании.
  *
- * Названия, длительность и число схем здесь не дублируются — они приходят из
+ * Названия и число схем здесь не дублируются — они приходят из
  * data/lessons.json. Если урок переименуют или добавят схему, лендинг обновится
  * вместе с курсом и не начнёт обещать лишнего.
+ *
+ * Времени здесь нет намеренно: лендинг продаёт быстрый результат, а минуты
+ * урока («32 мин», «56 мин») читаются как «это долго» и отталкивают. Длительность
+ * остаётся в data/lessons.json для самого урока и сертификата — витрина её не
+ * показывает.
  */
 const LESSON_COPY: { icon: string; text: string }[] = [
   {
@@ -173,7 +170,6 @@ const LESSONS: Lesson[] = BASIC_LESSONS.map((lesson, index) => ({
   icon: LESSON_COPY[index]?.icon ?? "•",
   title: lesson.lesson_title,
   text: LESSON_COPY[index]?.text ?? "",
-  duration: lesson.duration,
   visuals: lesson.blocks.filter((block) => Boolean(block.visual_file)).length,
   hasPractice: lesson.blocks.some((block) => block.title.startsWith("Практика")),
 }));
@@ -243,7 +239,8 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     question: "Сколько времени займёт обучение?",
-    answer: `Программа рассчитана на ${BASIC_LEVEL.hours} вместе с практикой — в первом уровне ${BASIC_LEVEL.practiceMinutes} минут практики. Темп можно выбрать свой: уроки короткие, а финальный проект собирает навыки в одну деталь.`,
+    answer:
+      "Темп вы выбираете сами: уроки идут по порядку, без дедлайнов, а практика начинается с первого урока. Ничего не нужно проходить за один присест.",
   },
   {
     question: "Что я получу после курса?",
@@ -309,9 +306,8 @@ export default function StartPage() {
           </h1>
 
           <p className={styles.heroLead}>
-            Бесплатный курс из {BASIC_LEVEL.totalLessons} уроков. Без сломанных
-            принтеров, слипшегося пластика и непонятных терминов. Практика с
-            первого урока.
+            Сделай свою первую деталь за один вечер. Без воды и лишней теории —
+            практика с первого урока.
           </p>
 
           <div className={styles.ctaGroup}>
@@ -328,24 +324,20 @@ export default function StartPage() {
           </div>
 
           <p className={styles.ctaMicrocopy}>
-            {BASIC_LEVEL.totalLessons}{" "}
-            {pluralize(BASIC_LEVEL.totalLessons, LESSON_FORMS)},{" "}
-            {BASIC_LEVEL.visuals} {pluralize(BASIC_LEVEL.visuals, VISUAL_FORMS)}{" "}
-            и {BASIC_LEVEL.tests} {pluralize(BASIC_LEVEL.tests, TEST_FORMS)} — без
-            карты.
+            Только необходимые знания для старта. Всё по делу — и без карты.
           </p>
 
+          {/*
+           * Полоса доверия под CTA: выгоды вместо счётчиков объёма.
+           * Раньше здесь стояли «8 уроков · 55 схем» и «2 теста · 20 вопросов» —
+           * те же числа, что и в подписи под кнопкой. Для аудитории, которая
+           * боится «долго», объём в первом экране работает против лендинга,
+           * поэтому здесь только то, что человек получает.
+           */}
           <div className={styles.heroTrust}>
-            <span>
-              {BASIC_LEVEL.totalLessons}{" "}
-              {pluralize(BASIC_LEVEL.totalLessons, LESSON_FORMS)} ·{" "}
-              {BASIC_LEVEL.visuals} {pluralize(BASIC_LEVEL.visuals, VISUAL_FORMS)}
-            </span>
-            <span>
-              {BASIC_LEVEL.tests} {pluralize(BASIC_LEVEL.tests, TEST_FORMS)} ·{" "}
-              {BASIC_LEVEL.questions} вопросов
-            </span>
+            <span>Практика с первого урока</span>
             <span>Без карты</span>
+            <span>Сертификат с QR-кодом</span>
             <a href="#examples">
               {STUDENT_EXAMPLES.length} примера ситуаций
             </a>
@@ -374,18 +366,14 @@ export default function StartPage() {
                     В этом уроке разберем, как подготовить модель к печати и настроить основные
                     параметры.
                   </p>
-                  <div className={styles.mockupProgressBlock}>
-                    <div className={styles.mockupProgressHeader}>
-                      <span>Прогресс уровня</span>
-                      <span className={styles.mockupProgressPercent}>25%</span>
-                    </div>
-                    <div className={styles.mockupProgressBar}>
-                      <div className={styles.mockupProgressFill}></div>
-                    </div>
-                  </div>
 
+                  {/*
+                   * Мокап показывает практику урока, а не прогресс уровня.
+                   * Процент «Прогресс уровня 25%» и отметка «Теория изучена»
+                   * убраны: до регистрации они читаются как «курс длинный» и
+                   * мешают обещанию быстрого результата (см. гипотезу в PROJECT.md).
+                   */}
                   <div className={styles.mockupTaskList}>
-                    <div className={styles.mockupTaskDone}>✓ Теория изучена</div>
                     <div className={styles.mockupTaskActive}>→ Практика: настройка слайсера</div>
                     <div className={styles.mockupTaskPending}>○ Скачать G-code</div>
                   </div>
@@ -429,7 +417,8 @@ export default function StartPage() {
           </div>
 
           <p className={styles.conclusion}>
-            Хватит гуглить разрозненные советы. Мы собрали чёткую систему.
+            Хватит гуглить разрозненные советы. Получи чёткий алгоритм действий
+            на сегодня.
           </p>
         </div>
       </section>
@@ -441,8 +430,8 @@ export default function StartPage() {
         <div className={styles.container}>
           <p className={styles.eyebrow}>
             {BASIC_LEVEL.totalLessons}{" "}
-            {pluralize(BASIC_LEVEL.totalLessons, LESSON_FORMS)} ·{" "}
-            {BASIC_LEVEL.visuals} схем · практика с первого дня
+            {pluralize(BASIC_LEVEL.totalLessons, LESSON_FORMS)} · практика с
+            первого дня
           </p>
           <h2 className={styles.sectionTitle}>Программа курса</h2>
           <p className={styles.sectionSubtitle}>
@@ -462,7 +451,6 @@ export default function StartPage() {
                   </div>
                   <h3 className={styles.lessonTitle}>{lesson.title}</h3>
                   <div className={styles.lessonMeta}>
-                    <span>{lesson.duration}</span>
                     <span>
                       {lesson.visuals}{" "}
                       {pluralize(lesson.visuals, VISUAL_FORMS)}
@@ -510,8 +498,8 @@ export default function StartPage() {
               <span>примера ситуаций</span>
             </div>
             <div className={styles.reviewsStat}>
-              <strong>{BASIC_LEVEL.visuals}</strong>
-              <span>схем в первом уровне</span>
+              <strong>{BASIC_LEVEL.totalLessons}</strong>
+              <span>уроков в первом уровне</span>
             </div>
             <div className={styles.reviewsStat}>
               <strong>{BASIC_LEVEL.questions}</strong>
@@ -574,12 +562,12 @@ export default function StartPage() {
                 <span>уроков в первом уровне</span>
               </div>
               <div className={styles.whyFreeStat}>
-                <strong>{BASIC_LEVEL.visuals}</strong>
-                <span>схем в первом уровне</span>
-              </div>
-              <div className={styles.whyFreeStat}>
                 <strong>0 ₽</strong>
                 <span>за весь первый уровень</span>
+              </div>
+              <div className={styles.whyFreeStat}>
+                <strong>Сертификат</strong>
+                <span>с QR-кодом после прохождения</span>
               </div>
             </div>
           </div>
@@ -754,11 +742,15 @@ export default function StartPage() {
             Зарегистрироваться бесплатно
             <span aria-hidden="true">→</span>
           </Link>
+          {/*
+           * Здесь раньше стояло «38 уроков, 250 схем и 9 тестов на 1000
+           * вопросов — во всех уровнях». Для человека, который ещё не
+           * зарегистрировался, это объём чужой платной программы: он читается
+           * как «это надолго». В финале продаём сегодняшний результат.
+           */}
           <div className={styles.subtext}>
-            {TOTAL_LESSONS} {pluralize(TOTAL_LESSONS, LESSON_FORMS)},{" "}
-            {TOTAL_VISUALS} {pluralize(TOTAL_VISUALS, VISUAL_FORMS)} и{" "}
-            {TOTAL_TESTS} {pluralize(TOTAL_TESTS, TEST_FORMS)} на{" "}
-            {TOTAL_QUESTIONS} вопросов — во всех уровнях.
+            Первая деталь — за один вечер. Теория только та, что нужна для
+            печати.
           </div>
         </div>
       </section>
