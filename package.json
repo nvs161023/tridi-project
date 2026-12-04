@@ -16,6 +16,7 @@
     "check:vase": "node --import ./scripts/register-alias.mjs scripts/test-vase-geometry.ts",
     "check:print": "node --import ./scripts/register-alias.mjs scripts/test-print-prep.ts",
     "check:credits": "node --import ./scripts/register-alias.mjs scripts/test-generation-credits.ts",
+    "check:balances": "node --import ./scripts/register-alias.mjs scripts/test-generator-balance.ts",
     "check:billing": "node --import ./scripts/register-alias.mjs scripts/test-billing-access.ts",
     "check:subscription": "node --experimental-test-module-mocks --import ./scripts/register-alias.mjs scripts/test-subscription-renewal.ts",
     "check:course-access": "node --import ./scripts/register-alias.mjs scripts/test-course-access-guard.ts",

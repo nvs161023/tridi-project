@@ -7,6 +7,10 @@ import {
   type ModelType,
 } from "@/lib/constructor/params";
 import { isCronAuthorized } from "@/lib/cron-auth";
+import {
+  fetchGeneratorBalances,
+  type GeneratorBalances,
+} from "@/lib/generator/balance";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMissingTableSchema } from "@/lib/supabase/schema-errors";
 
@@ -103,6 +107,14 @@ type ReportStats = {
   until: string;
   day: WindowStats;
   month: WindowStats;
+  /**
+   * Балансы генераторов Tripo3D и Meshy AI.
+   *
+   * Они не привязаны к окну: это остаток на счетах провайдеров на момент
+   * формирования отчёта, поэтому блок стоит один раз, после обоих окон.
+   * `null` внутри — сервис не ответил, в письме будет «Недоступно».
+   */
+  balances: GeneratorBalances;
 };
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -446,14 +458,18 @@ async function collectStats(): Promise<ReportStats> {
     Date.UTC(mskNow.getUTCFullYear(), mskNow.getUTCMonth(), 1) - MSK_OFFSET_MS,
   );
 
-  const [users, day, month] = await Promise.all([
+  const [users, day, month, balances] = await Promise.all([
     countNewUsers(admin, daySince.getTime(), monthSince.getTime()),
     collectWindow(admin, daySince.toISOString()),
     collectWindow(admin, monthSince.toISOString()),
+    // Балансы провайдеров не мешают статистике: внутри `allSettled`, поэтому
+    // отказ одного сервиса не роняет отчёт, а даёт `null` в своей карточке.
+    fetchGeneratorBalances(),
   ]);
 
   return {
     until: until.toISOString(),
+    balances,
     day: {
       ...day,
       newUsers: users.day.count,
@@ -523,6 +539,30 @@ function metric(value: number, available: boolean): string {
   return available ? String(value) : "—";
 }
 
+/**
+ * Деньги для карточки баланса: «$5.00».
+ *
+ * Валюта от сервиса (USD) важнее локали: у Tripo счёт в долларах, и путать его
+ * с рублями в отчёте нельзя. Копейки показываем только когда они есть.
+ */
+function formatBalanceMoney(value: number, currency: string): string {
+  const fractionDigits = Number.isInteger(value) ? 0 : 2;
+
+  return new Intl.NumberFormat("ru-RU", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(value);
+}
+
+/** Целое число кредитов с разделителем разрядов: «1 000». */
+function formatCredits(value: number): string {
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(
+    value,
+  );
+}
+
 /** Цвета карточки: фон и подпись. */
 type KpiTone = { background: string; label: string };
 
@@ -543,6 +583,83 @@ function kpiCell(label: string, value: string, tone: KpiTone): string {
                         <p style="margin:6px 0 0;color:#0f172a;font-size:22px;line-height:1.2;font-weight:800;word-break:break-word;">${value}</p>
                       </td>`;
 }
+/**
+ * Карточка баланса провайдера.
+ *
+ * Своя разметка вместо `kpiCell`: там значение — одна строка, а балансу нужна
+ * вторая строка-расшифровка (доступно у Tripo, месячные и постоянные кредиты
+ * у Meshy). Ширина 50% и отступы те же, поэтому карточки встают в ряд с
+ * показателями окна и не ломаются в почтовых клиентах.
+ */
+function balanceCard(
+  label: string,
+  value: string,
+  note: string | null,
+  tone: KpiTone,
+  available: boolean,
+): string {
+  // Недоступный баланс — серым и мельче: сразу видно, что это не ноль кредитов.
+  const valueStyle = available
+    ? "color:#0f172a;font-size:22px;"
+    : "color:#94a3b8;font-size:15px;font-weight:600;";
+
+  return `<td width="50%" valign="top" style="padding:12px;background:${tone.background};border-radius:12px;">
+                        <p style="margin:0;color:${tone.label};font-size:10px;letter-spacing:1px;text-transform:uppercase;font-weight:700;">${label}</p>
+                        <p style="margin:6px 0 0;${valueStyle}line-height:1.2;font-weight:800;word-break:break-word;">${value}</p>
+                        ${note ? `<p style="margin:4px 0 0;color:#64748b;font-size:11px;line-height:1.4;">${note}</p>` : ""}
+                      </td>`;
+}
+
+/**
+ * Блок «Баланс AI-генераторов».
+ *
+ * Две карточки в том же оформлении, что и показатели окна: Tripo3D и Meshy AI.
+ * Провайдеры списывают деньги за каждую генерацию, и пустой счёт ломает
+ * `/3d-generator` — поэтому остаток виден в ежедневном письме, а не только в
+ * кабинетах Tripo и Meshy. Блок стоит один раз: остаток на счетах не зависит
+ * от окна «сутки» или «месяц».
+ */
+function renderBalancesBlock(balances: GeneratorBalances): string {
+  const tripoCard = balances.tripo
+    ? balanceCard(
+        "Tripo3D",
+        `${formatCredits(balances.tripo.credits)} кр.`,
+        `≈ ${formatBalanceMoney(balances.tripo.balanceAmount, balances.tripo.currency)}${
+          balances.tripo.frozenCredits > 0
+            ? ` · заморожено: ${formatCredits(balances.tripo.frozenCredits)} кр.`
+            : ""
+        }`,
+        KPI_BLUE,
+        true,
+      )
+    : balanceCard("Tripo3D", "Недоступно", null, KPI_SLATE, false);
+
+  const meshyCard = balances.meshy
+    ? balanceCard(
+        "Meshy AI",
+        `${formatCredits(balances.meshy.balance)} кр.`,
+        `Месячные: ${formatCredits(balances.meshy.monthlyCredits)} / Постоянные: ${formatCredits(balances.meshy.permanentCredits)}`,
+        KPI_GREEN,
+        true,
+      )
+    : balanceCard("Meshy AI", "Недоступно", null, KPI_SLATE, false);
+
+  return `
+            <tr>
+              <td style="padding:24px 28px;border-top:1px solid #e2e8f0;">
+                <h2 style="margin:0 0 6px;color:#0f172a;font-size:15px;">Баланс AI-генераторов</h2>
+                <p style="margin:0;color:#64748b;font-size:12px;line-height:1.5;">Остаток на счетах провайдеров на момент отчёта. Пустой счёт — генерация моделей остановится.</p>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="6" style="border-collapse:separate;border-spacing:6px;margin-top:12px;">
+                  <tr>
+                    ${tripoCard}
+                    ${meshyCard}
+                  </tr>
+                </table>
+              </td>
+            </tr>`;
+}
+
+
 
 /**
  * Строка таблицы «Покупки по курсам»: деньги и подарки рядом.
@@ -762,6 +879,7 @@ function renderDailyReport(stats: ReportStats): string {
             </tr>
             ${renderWindowBlock("За последние 24 часа", dayPeriod, stats.day, "#1d4ed8")}
             ${renderWindowBlock(`Накопительно за ${monthName}`, monthPeriod, stats.month, "#6d28d9")}
+            ${renderBalancesBlock(stats.balances)}
             ${renderFeedbackBlock(stats.month)}
             <tr>
               <td style="padding:16px 28px 24px;border-top:1px solid #e2e8f0;">
@@ -845,6 +963,21 @@ function renderDailyText(stats: ReportStats): string {
     `Накопительно за ${formatMonthName(stats.month.since)}`,
     `${formatDay(stats.month.since)} — ${formatPeriod(stats.until)} (МСК)`,
     stats.month,
+  );
+
+  // Баланс генераторов — один раз: он не зависит от окна отчёта.
+  const tripo = stats.balances.tripo
+    ? `${formatCredits(stats.balances.tripo.credits)} кр. (≈ ${formatBalanceMoney(stats.balances.tripo.balanceAmount, stats.balances.tripo.currency)})`
+    : "Недоступно";
+  const meshy = stats.balances.meshy
+    ? `${formatCredits(stats.balances.meshy.balance)} кр. (месячные: ${formatCredits(stats.balances.meshy.monthlyCredits)}, постоянные: ${formatCredits(stats.balances.meshy.permanentCredits)})`
+    : "Недоступно";
+
+  lines.push(
+    "БАЛАНС AI-ГЕНЕРАТОРОВ",
+    `Tripo3D: ${tripo}`,
+    `Meshy AI: ${meshy}`,
+    "",
   );
 
   if (stats.month.feedbackComments.length > 0) {
