@@ -9,7 +9,7 @@ import {
 import { isCronAuthorized } from "@/lib/cron-auth";
 import {
   fetchGeneratorBalances,
-  type GeneratorBalances,
+  type GeneratorBalanceReport,
 } from "@/lib/generator/balance";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMissingTableSchema } from "@/lib/supabase/schema-errors";
@@ -114,7 +114,7 @@ type ReportStats = {
    * формирования отчёта, поэтому блок стоит один раз, после обоих окон.
    * `null` внутри — сервис не ответил, в письме будет «Недоступно».
    */
-  balances: GeneratorBalances;
+  balances: GeneratorBalanceReport;
 };
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -597,6 +597,7 @@ function balanceCard(
   note: string | null,
   tone: KpiTone,
   available: boolean,
+  topUpUrl: string,
 ): string {
   // Недоступный баланс — серым и мельче: сразу видно, что это не ноль кредитов.
   const valueStyle = available
@@ -607,6 +608,7 @@ function balanceCard(
                         <p style="margin:0;color:${tone.label};font-size:10px;letter-spacing:1px;text-transform:uppercase;font-weight:700;">${label}</p>
                         <p style="margin:6px 0 0;${valueStyle}line-height:1.2;font-weight:800;word-break:break-word;">${value}</p>
                         ${note ? `<p style="margin:4px 0 0;color:#64748b;font-size:11px;line-height:1.4;">${note}</p>` : ""}
+                        <p style="margin:8px 0 0;"><a href="${topUpUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-size:12px;font-weight:600;line-height:1.4;text-decoration:underline;">Пополнить →</a></p>
                       </td>`;
 }
 
@@ -619,7 +621,7 @@ function balanceCard(
  * кабинетах Tripo и Meshy. Блок стоит один раз: остаток на счетах не зависит
  * от окна «сутки» или «месяц».
  */
-function renderBalancesBlock(balances: GeneratorBalances): string {
+function renderBalancesBlock(balances: GeneratorBalanceReport): string {
   const tripoCard = balances.tripo
     ? balanceCard(
         "Tripo3D",
@@ -631,8 +633,16 @@ function renderBalancesBlock(balances: GeneratorBalances): string {
         }`,
         KPI_BLUE,
         true,
+        balances.tripo.topUpUrl,
       )
-    : balanceCard("Tripo3D", "Недоступно", null, KPI_SLATE, false);
+    : balanceCard(
+        "Tripo3D",
+        "Недоступно",
+        null,
+        KPI_SLATE,
+        false,
+        balances.topUp.tripo,
+      );
 
   const meshyCard = balances.meshy
     ? balanceCard(
@@ -641,8 +651,16 @@ function renderBalancesBlock(balances: GeneratorBalances): string {
         `Месячные: ${formatCredits(balances.meshy.monthlyCredits)} / Постоянные: ${formatCredits(balances.meshy.permanentCredits)}`,
         KPI_GREEN,
         true,
+        balances.meshy.topUpUrl,
       )
-    : balanceCard("Meshy AI", "Недоступно", null, KPI_SLATE, false);
+    : balanceCard(
+        "Meshy AI",
+        "Недоступно",
+        null,
+        KPI_SLATE,
+        false,
+        balances.topUp.meshy,
+      );
 
   return `
             <tr>
@@ -977,6 +995,8 @@ function renderDailyText(stats: ReportStats): string {
     "БАЛАНС AI-ГЕНЕРАТОРОВ",
     `Tripo3D: ${tripo}`,
     `Meshy AI: ${meshy}`,
+    `Пополнить Tripo: ${stats.balances.topUp.tripo}`,
+    `Пополнить Meshy: ${stats.balances.topUp.meshy}`,
     "",
   );
 

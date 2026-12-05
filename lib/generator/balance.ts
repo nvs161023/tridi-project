@@ -27,6 +27,18 @@ const MESHY_BASE_URL = "https://api.meshy.ai";
 const BALANCE_TIMEOUT_MS = 8_000;
 
 /**
+ * Куда вести за пополнением счёта.
+ *
+ * Ссылки живут рядом с балансом, а не в шаблоне письма: карточка в отчёте
+ * получает готовый адрес и не знает, у какого провайдера какая страница
+ * биллинга. Если Tripo переедет на `/billing`, правится одна строка здесь.
+ */
+export const TRIPO_TOP_UP_URL = "https://platform.tripo3d.ai/";
+
+/** Meshy: страница тарифов и пополнения кредитов в кабинете. */
+export const MESHY_TOP_UP_URL = "https://www.meshy.ai/settings/subscription";
+
+/**
  * Баланс Tripo3D.
  *
  * Кредиты — основное число: именно они тратятся на генерации. `balanceAmount`
@@ -42,6 +54,8 @@ export type TripoBalance = {
   frozenCredits: number;
   /** Валюта счёта из ответа, по умолчанию USD. */
   currency: string;
+  /** Страница пополнения счёта Tripo — кнопка «Пополнить» в письме. */
+  topUpUrl: string;
 };
 
 /** Месячные кредиты Meshy сгорают при обновлении, постоянные — нет. */
@@ -54,6 +68,27 @@ export type MeshyBalance = {
   permanentCredits: number;
   /** Когда обновятся месячные кредиты (мс), `null` — обновление не запланировано. */
   monthlyResetsAt: number | null;
+  /** Страница пополнения счёта Meshy — кнопка «Пополнить» в письме. */
+  topUpUrl: string;
+};
+
+/**
+ * Ссылки на пополнение обоих сервисов.
+ *
+ * Возвращаются отдельно от балансов: если провайдер не ответил, баланса нет
+ * (`null`), но кнопка «Пополнить» всё равно нужна — именно в этот момент счёт
+ * и хочется пополнить. Поэтому адрес не зависит от успеха запроса.
+ */
+export type GeneratorTopUpLinks = {
+  tripo: string;
+  meshy: string;
+};
+
+/** Всё, что отчёт знает о балансах: суммы и ссылки на пополнение. */
+export type GeneratorBalanceReport = {
+  tripo: TripoBalance | null;
+  meshy: MeshyBalance | null;
+  topUp: GeneratorTopUpLinks;
 };
 
 /** Балансы обоих генераторов: `null` — получить не удалось. */
@@ -184,6 +219,7 @@ async function fetchTripoBalance(apiKey: string): Promise<TripoBalance> {
       typeof data.currency === "string" && data.currency.trim().length > 0
         ? data.currency.trim().toUpperCase()
         : "USD",
+    topUpUrl: TRIPO_TOP_UP_URL,
   };
 }
 
@@ -216,6 +252,7 @@ async function fetchMeshyBalance(apiKey: string): Promise<MeshyBalance> {
     monthlyCredits: monthlyCredits ?? 0,
     permanentCredits: permanentCredits ?? 0,
     monthlyResetsAt: toNumber(data.monthly_resets_at),
+    topUpUrl: MESHY_TOP_UP_URL,
   };
 }
 
@@ -225,8 +262,11 @@ async function fetchMeshyBalance(apiKey: string): Promise<MeshyBalance> {
  * `Promise.allSettled` вместо `Promise.all`: падение одного сервиса не должно
  * убирать из письма баланс второго. Пустой ключ — сразу `null` без запроса,
  * чтобы не тратить время отчёта на заведомо неудачный вызов.
+ *
+ * Ссылки на пополнение возвращаются всегда: если провайдер не ответил, цифры
+ * в письме нет, но кнопка «Пополнить» остаётся — именно тогда она и нужна.
  */
-export async function fetchGeneratorBalances(): Promise<GeneratorBalances> {
+export async function fetchGeneratorBalances(): Promise<GeneratorBalanceReport> {
   const tripoKey = process.env.TRIPO_API_KEY?.trim();
   const meshyKey = process.env.MESHY_API_KEY?.trim();
 
@@ -255,6 +295,7 @@ export async function fetchGeneratorBalances(): Promise<GeneratorBalances> {
   return {
     tripo: tripoResult.status === "fulfilled" ? tripoResult.value : null,
     meshy: meshyResult.status === "fulfilled" ? meshyResult.value : null,
+    topUp: { tripo: TRIPO_TOP_UP_URL, meshy: MESHY_TOP_UP_URL },
   };
 }
 

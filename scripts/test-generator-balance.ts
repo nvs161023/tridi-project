@@ -115,6 +115,11 @@ if (balances.tripo) {
     tripo.frozenCredits <= tripo.credits,
     `frozen=${tripo.frozenCredits} из ${tripo.credits}`,
   );
+  check(
+    "Tripo3D: ссылка на пополнение",
+    tripo.topUpUrl === "https://platform.tripo3d.ai/",
+    tripo.topUpUrl,
+  );
 } else if (tripoKey) {
   skip("Tripo3D", "сервис не ответил (сеть, ключ или лимит)");
 } else {
@@ -138,6 +143,11 @@ if (balances.meshy) {
     "Meshy AI: баланс = месячные + постоянные",
     meshy.balance === meshy.monthlyCredits + meshy.permanentCredits,
     `${meshy.balance} = ${meshy.monthlyCredits} + ${meshy.permanentCredits}`,
+  );
+  check(
+    "Meshy AI: ссылка на пополнение",
+    meshy.topUpUrl === "https://www.meshy.ai/settings/subscription",
+    meshy.topUpUrl,
   );
 } else if (meshyKey) {
   skip("Meshy AI", "сервис не ответил (сеть, ключ или лимит)");
@@ -174,6 +184,15 @@ check(
   "Без ключей оба поля null",
   empty.tripo === null && empty.meshy === null,
   `tripo=${empty.tripo}, meshy=${empty.meshy}`,
+);
+
+// Ссылки на пополнение не зависят от успеха запроса: без баланса кнопка
+// «Пополнить» всё равно нужна — именно тогда счёт и пополняют.
+check(
+  "Ссылки на пополнение есть и без баланса",
+  empty.topUp.tripo === "https://platform.tripo3d.ai/" &&
+    empty.topUp.meshy === "https://www.meshy.ai/settings/subscription",
+  `${empty.topUp.tripo} · ${empty.topUp.meshy}`,
 );
 
 // Возвращаем ключи, чтобы процесс не оставлял мусор в окружении.
