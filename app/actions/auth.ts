@@ -10,7 +10,6 @@ import { resolveAfterAuthPath } from "@/lib/auth-redirect";
 import {
   formatFullName,
   validateFirstName,
-  validateLastName,
 } from "@/lib/person-name";
 import { buildEmailRedirectUrl, resolveSiteUrl } from "@/lib/site-url";
 import { createClient } from "@/lib/supabase/server";
@@ -135,9 +134,11 @@ function verifyEmailHref(next: string): string {
 /**
  * Регистрация.
  *
- * Имя и фамилия обязательны: по ним кабинет здоровается с человеком, а
- * сертификат печатает имя владельца. Проверка повторяется на сервере — форму
- * можно подменить, а Server Action доступен по публичному адресу.
+ * Имя обязательно: по нему кабинет здоровается с человеком, а сертификат
+ * печатает имя владельца. Фамилии в форме нет — лишнее поле на входе роняет
+ * конверсию, а для документа её можно добавить позже в профиле. Проверка
+ * повторяется на сервере — форму можно подменить, а Server Action доступен по
+ * публичному адресу.
  *
  * Если в проекте Supabase выключено подтверждение email, signUp() сразу отдаёт
  * сессию — тогда уходим дальше: на страницу из next (например, в урок) или
@@ -154,6 +155,8 @@ export async function signUpAction(
   formData: FormData,
 ): Promise<AuthFormState> {
   const firstName = String(formData.get("firstName") ?? "").trim();
+  // Фамилия необязательна: в форме поля нет. Старые клиенты и подменённая форма
+  // могут её прислать — тогда сохраняем, чтобы не потерять данные.
   const lastName = String(formData.get("lastName") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
@@ -162,14 +165,10 @@ export async function signUpAction(
   const values = { firstName, lastName, email };
 
   const firstNameError = validateFirstName(firstName);
-  const lastNameError = validateLastName(lastName);
 
-  if (firstNameError || lastNameError) {
+  if (firstNameError) {
     return {
-      fieldErrors: {
-        firstName: firstNameError ?? undefined,
-        lastName: lastNameError ?? undefined,
-      },
+      fieldErrors: { firstName: firstNameError },
       values,
     };
   }
@@ -230,9 +229,11 @@ export async function signUpAction(
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      // Имя и фамилию храним отдельными полями: по ним кабинет строит обращение,
-      // а сертификат — подпись владельца. `name` оставляем для старых мест, где
+      // Имя храним отдельным полем: по нему кабинет строит обращение, а
+      // сертификат — подпись владельца. `name` оставляем для старых мест, где
       // читается полное имя одной строкой (например, письма Supabase).
+      // Фамилия необязательна: в форме её больше нет, поэтому пустую строку в
+      // метаданные не пишем — иначе профиль покажет «Иван » с хвостом.
       //
       // Кроме имени в метаданные аккаунта пишем факт подтверждения возраста и
       // принятия оферты: 18+ — обязательное условие сервиса, и отметка остаётся
@@ -242,7 +243,7 @@ export async function signUpAction(
       options: {
         data: {
           first_name: firstName,
-          last_name: lastName,
+          ...(lastName ? { last_name: lastName } : {}),
           name: fullName,
           age_confirmed: true,
           offer_accepted: true,
